@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Inbox
+import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -47,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -66,9 +68,11 @@ import com.example.data.local.entity.RequestSummaryItem
 import com.example.data.local.entity.ServiceCategory
 import com.example.data.local.entity.ServiceWithProvider
 import com.example.data.local.entity.UserEntity
+import com.example.ui.components.DiscountBadge
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.FixFlowBrandTopBar
 import com.example.ui.components.FixFlowSubTopBar
+import com.example.ui.components.PriceDisplayWithDiscount
 import com.example.ui.components.categoryIcon
 import com.example.ui.screens.requester.RequestCompactRow
 import com.example.ui.screens.requester.RequestFilterTab
@@ -86,6 +90,7 @@ import com.example.ui.theme.StatusInProgressText
 import com.example.ui.theme.StatusPendingBg
 import com.example.ui.theme.StatusPendingText
 import com.example.ui.theme.Terracotta
+import com.example.ui.theme.TerracottaSoft
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.util.Formatters
@@ -95,6 +100,8 @@ fun ProviderDashboardScreen(
     user: UserEntity,
     services: List<ServiceWithProvider>,
     requests: List<RequestSummaryItem>,
+    unreadNotificationsCount: Int,
+    onOpenNotifications: () -> Unit,
     onOpenReceivedRequests: () -> Unit,
     onCreateService: () -> Unit,
     onOpenRequestDetail: (String) -> Unit,
@@ -111,7 +118,11 @@ fun ProviderDashboardScreen(
             .fillMaxSize()
             .background(CanvasBackground)
     ) {
-        FixFlowBrandTopBar(roleLabel = "Prestador")
+        FixFlowBrandTopBar(
+            roleLabel = "Prestador",
+            unreadNotificationsCount = unreadNotificationsCount,
+            onOpenNotifications = onOpenNotifications
+        )
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -317,6 +328,8 @@ private fun ProviderMetricCard(
 @Composable
 fun ProviderServicesScreen(
     services: List<ServiceWithProvider>,
+    unreadNotificationsCount: Int,
+    onOpenNotifications: () -> Unit,
     onToggleActive: (serviceId: String, active: Boolean) -> Unit,
     onEditService: (String) -> Unit,
     onNewService: () -> Unit,
@@ -327,7 +340,11 @@ fun ProviderServicesScreen(
             .fillMaxSize()
             .background(CanvasBackground)
     ) {
-        FixFlowBrandTopBar(roleLabel = "Prestador")
+        FixFlowBrandTopBar(
+            roleLabel = "Prestador",
+            unreadNotificationsCount = unreadNotificationsCount,
+            onOpenNotifications = onOpenNotifications
+        )
 
         Column(
             modifier = Modifier
@@ -403,23 +420,36 @@ fun ProviderServicesScreen(
                                             color = TextPrimary
                                         )
                                         Text(
-                                            text = "${svc.category} • ${Formatters.formatCurrencyRd(svc.referencePrice)}",
+                                            text = svc.category,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = TextSecondary
+                                        )
+                                        PriceDisplayWithDiscount(
+                                            referencePrice = svc.referencePrice,
+                                            discountedPrice = svc.discountedPrice,
+                                            hasDiscount = svc.hasDiscount
                                         )
                                     }
                                 }
 
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = if (svc.active) StatusCompletedBg else Color(0xFFF1F5F9)
+                                Column(
+                                    horizontalAlignment = Alignment.End,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Text(
-                                        text = if (svc.active) "Activo" else "Pausado",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (svc.active) StatusCompletedText else TextSecondary,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = if (svc.active) StatusCompletedBg else Color(0xFFF1F5F9)
+                                    ) {
+                                        Text(
+                                            text = if (svc.active) "Activo" else "Pausado",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (svc.active) StatusCompletedText else TextSecondary,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                    if (svc.hasDiscount) {
+                                        DiscountBadge(discountPercent = svc.discountPercent)
+                                    }
                                 }
                             }
 
@@ -431,6 +461,14 @@ fun ProviderServicesScreen(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            if (svc.hasDiscount && !svc.promoTitle.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Oferta activa: ${svc.promoTitle}${svc.promoValidUntil?.let { " • Hasta $it" }.orEmpty()}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Terracotta
+                                )
+                            }
 
                             Spacer(modifier = Modifier.height(12.dp))
                             Row(
@@ -517,6 +555,9 @@ fun ServiceEditorScreen(
         category: String,
         price: Double,
         isActive: Boolean,
+        discountPercent: Int,
+        promoTitle: String?,
+        promoValidUntil: String?,
         onError: (String) -> Unit
     ) -> Unit
 ) {
@@ -537,6 +578,18 @@ fun ServiceEditorScreen(
     }
     var isActive by rememberSaveable(existingService?.id) {
         mutableStateOf(existingService?.active ?: true)
+    }
+    var hasPromo by rememberSaveable(existingService?.id) {
+        mutableStateOf((existingService?.discountPercent ?: 0) > 0)
+    }
+    var discountPercent by rememberSaveable(existingService?.id) {
+        mutableIntStateOf(existingService?.discountPercent?.takeIf { it > 0 } ?: 15)
+    }
+    var promoTitle by rememberSaveable(existingService?.id) {
+        mutableStateOf(existingService?.promoTitle.orEmpty())
+    }
+    var promoValidUntil by rememberSaveable(existingService?.id) {
+        mutableStateOf(existingService?.promoValidUntil.orEmpty())
     }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -699,6 +752,103 @@ fun ServiceEditorScreen(
                         }
                     }
 
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (hasPromo) TerracottaSoft else CanvasBackground,
+                        border = BorderStroke(1.dp, if (hasPromo) Terracotta.copy(alpha = 0.35f) else BorderSubtle),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LocalOffer,
+                                        contentDescription = null,
+                                        tint = Terracotta
+                                    )
+                                    Column {
+                                        Text(
+                                            text = "Incluir oferta promocional",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = TextPrimary
+                                        )
+                                        Text(
+                                            text = "Destaca el servicio en el inicio del cliente.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextSecondary
+                                        )
+                                    }
+                                }
+                                Switch(
+                                    checked = hasPromo,
+                                    onCheckedChange = { hasPromo = it },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color.White,
+                                        checkedTrackColor = Terracotta
+                                    ),
+                                    modifier = Modifier.testTag("editor_promo_switch")
+                                )
+                            }
+
+                            if (hasPromo) {
+                                Text(
+                                    text = "Porcentaje de descuento",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = TextPrimary
+                                )
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(listOf(10, 15, 20, 25, 30)) { pct ->
+                                        val selected = discountPercent == pct
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = { discountPercent = pct },
+                                            label = { Text("$pct% OFF") },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = Terracotta,
+                                                selectedLabelColor = Color.White,
+                                                containerColor = CardSurface,
+                                                labelColor = TextPrimary
+                                            )
+                                        )
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = promoTitle,
+                                    onValueChange = { promoTitle = it },
+                                    label = { Text("Título de la oferta") },
+                                    placeholder = { Text("Ej. Promo de temporada") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("editor_promo_title_input")
+                                )
+                                OutlinedTextField(
+                                    value = promoValidUntil,
+                                    onValueChange = { promoValidUntil = it },
+                                    label = { Text("Vigencia (opcional)") },
+                                    placeholder = { Text("Ej. 30 de este mes") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("editor_promo_valid_input")
+                                )
+                            }
+                        }
+                    }
+
                     if (errorMessage != null) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
@@ -749,7 +899,10 @@ fun ServiceEditorScreen(
                             description,
                             category,
                             parsedPrice,
-                            isActive
+                            isActive,
+                            if (hasPromo) discountPercent else 0,
+                            if (hasPromo) promoTitle else null,
+                            if (hasPromo) promoValidUntil else null
                         ) { msg -> errorMessage = msg }
                     },
                     enabled = !isBusy,
@@ -778,6 +931,8 @@ fun ServiceEditorScreen(
 @Composable
 fun ProviderRequestsScreen(
     requests: List<RequestSummaryItem>,
+    unreadNotificationsCount: Int,
+    onOpenNotifications: () -> Unit,
     onOpenRequestDetail: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -801,7 +956,11 @@ fun ProviderRequestsScreen(
             .fillMaxSize()
             .background(CanvasBackground)
     ) {
-        FixFlowBrandTopBar(roleLabel = "Prestador")
+        FixFlowBrandTopBar(
+            roleLabel = "Prestador",
+            unreadNotificationsCount = unreadNotificationsCount,
+            onOpenNotifications = onOpenNotifications
+        )
 
         Column(
             modifier = Modifier

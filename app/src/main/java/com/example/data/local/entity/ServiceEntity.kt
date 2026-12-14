@@ -40,6 +40,15 @@ data class ServiceEntity(
     @ColumnInfo(name = "reference_price")
     val referencePrice: Double,
 
+    @ColumnInfo(name = "discount_percent")
+    val discountPercent: Int = 0,
+
+    @ColumnInfo(name = "promo_title")
+    val promoTitle: String? = null,
+
+    @ColumnInfo(name = "promo_valid_until")
+    val promoValidUntil: String? = null,
+
     @ColumnInfo(name = "is_active")
     val isActive: Int = 1,
 

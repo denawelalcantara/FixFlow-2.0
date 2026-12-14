@@ -9,17 +9,22 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -30,14 +35,23 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.ElectricalServices
 import androidx.compose.material.icons.rounded.Kitchen
+import androidx.compose.material.icons.rounded.LocalOffer
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.NotificationsNone
+import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Plumbing
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,15 +63,18 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.local.entity.AppNotificationEntity
 import com.example.data.local.entity.RequestStatus
 import com.example.data.local.entity.ServiceCategory
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.BrandTeal
 import com.example.ui.theme.BrandTealSoft
+import com.example.ui.theme.CanvasBackground
 import com.example.ui.theme.CardSurface
 import com.example.ui.theme.DangerBg
 import com.example.ui.theme.DangerRed
@@ -73,6 +90,7 @@ import com.example.ui.theme.StatusPendingBg
 import com.example.ui.theme.StatusPendingText
 import com.example.ui.theme.SurfaceMuted
 import com.example.ui.theme.Terracotta
+import com.example.ui.theme.TerracottaSoft
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.TextTertiary
@@ -81,6 +99,8 @@ import com.example.util.Formatters
 @Composable
 fun FixFlowBrandTopBar(
     roleLabel: String,
+    unreadNotificationsCount: Int = 0,
+    onOpenNotifications: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -93,7 +113,7 @@ fun FixFlowBrandTopBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -123,17 +143,57 @@ fun FixFlowBrandTopBar(
                     )
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = BrandTealSoft,
-                    border = BorderStroke(1.dp, BrandTeal.copy(alpha = 0.15f))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = roleLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = BrandTeal,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
+                    if (onOpenNotifications != null) {
+                        IconButton(
+                            onClick = onOpenNotifications,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("top_notifications_button")
+                        ) {
+                            BadgedBox(
+                                badge = {
+                                    if (unreadNotificationsCount > 0) {
+                                        Badge(
+                                            containerColor = Terracotta,
+                                            contentColor = Color.White
+                                        ) {
+                                            Text(
+                                                text = if (unreadNotificationsCount > 9) "9+" else "$unreadNotificationsCount",
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = if (unreadNotificationsCount > 0) {
+                                        Icons.Rounded.Notifications
+                                    } else {
+                                        Icons.Rounded.NotificationsNone
+                                    },
+                                    contentDescription = "Notificaciones",
+                                    tint = BrandTeal
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = BrandTealSoft,
+                        border = BorderStroke(1.dp, BrandTeal.copy(alpha = 0.15f))
+                    ) {
+                        Text(
+                            text = roleLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = BrandTeal,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
                 }
             }
             Box(
@@ -142,6 +202,195 @@ fun FixFlowBrandTopBar(
                     .height(1.dp)
                     .background(BorderSubtle)
             )
+        }
+    }
+}
+
+@Composable
+fun DiscountBadge(
+    discountPercent: Int,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = Terracotta,
+        modifier = modifier
+    ) {
+        Text(
+            text = "-$discountPercent% OFF",
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+fun PriceDisplayWithDiscount(
+    referencePrice: Double,
+    discountedPrice: Double,
+    hasDiscount: Boolean,
+    accentColor: Color = BrandTeal
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (hasDiscount) {
+            Text(
+                text = Formatters.formatCurrencyRd(referencePrice),
+                style = MaterialTheme.typography.bodySmall.copy(
+                    textDecoration = TextDecoration.LineThrough
+                ),
+                color = TextTertiary
+            )
+        }
+        Text(
+            text = Formatters.formatCurrencyRd(if (hasDiscount) discountedPrice else referencePrice),
+            style = MaterialTheme.typography.labelLarge,
+            color = if (hasDiscount) Terracotta else accentColor,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NotificationsBottomSheet(
+    notifications: List<AppNotificationEntity>,
+    onDismiss: () -> Unit,
+    onMarkAllRead: () -> Unit,
+    onNotificationClick: (AppNotificationEntity) -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = CardSurface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Notificaciones",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = TextPrimary
+                )
+                if (notifications.any { it.isRead == 0 }) {
+                    TextButton(onClick = onMarkAllRead) {
+                        Text("Marcar leídas", color = BrandTeal)
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+
+            if (notifications.isEmpty()) {
+                EmptyStateCard(
+                    icon = Icons.Rounded.NotificationsNone,
+                    title = "Sin notificaciones",
+                    subtitle = "Tus avisos de solicitudes, pagos y ofertas aparecerán aquí."
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp),
+                    contentPadding = PaddingValues(vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(notifications, key = { it.id }) { item ->
+                        val unread = item.isRead == 0
+                        val icon = when (item.type) {
+                            "PROMO" -> Icons.Rounded.LocalOffer
+                            "PAYMENT" -> Icons.Rounded.Payments
+                            else -> Icons.Rounded.Notifications
+                        }
+                        val iconBg = when (item.type) {
+                            "PROMO" -> TerracottaSoft
+                            "PAYMENT" -> StatusCompletedBg
+                            else -> BrandTealSoft
+                        }
+                        val iconTint = when (item.type) {
+                            "PROMO" -> Terracotta
+                            "PAYMENT" -> StatusCompletedText
+                            else -> BrandTeal
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (unread) BrandTealSoft.copy(alpha = 0.45f) else CanvasBackground,
+                            border = BorderStroke(
+                                1.dp,
+                                if (unread) BrandTeal.copy(alpha = 0.25f) else BorderSubtle
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onNotificationClick(item) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(iconBg),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        tint = iconTint,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = item.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = TextPrimary,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (unread) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Terracotta)
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = item.body,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = Formatters.formatDateTime(item.createdAt),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextTertiary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

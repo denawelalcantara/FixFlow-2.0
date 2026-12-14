@@ -15,32 +15,44 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,7 +63,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.data.local.entity.PaymentStatus
 import com.example.data.local.entity.RequestAction
 import com.example.data.local.entity.RequestHistoryItem
 import com.example.data.local.entity.RequestStatus
@@ -59,10 +73,12 @@ import com.example.data.local.entity.RequestSummaryItem
 import com.example.data.local.entity.ServiceWithProvider
 import com.example.data.local.entity.UserEntity
 import com.example.data.local.entity.UserRole
+import com.example.ui.components.DiscountBadge
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.FixFlowBrandTopBar
 import com.example.ui.components.FixFlowSubTopBar
 import com.example.ui.components.InitialsAvatar
+import com.example.ui.components.PriceDisplayWithDiscount
 import com.example.ui.components.RequestProgressStepper
 import com.example.ui.components.StatusBadge
 import com.example.ui.theme.BorderSubtle
@@ -72,10 +88,12 @@ import com.example.ui.theme.CanvasBackground
 import com.example.ui.theme.CardSurface
 import com.example.ui.theme.DangerBg
 import com.example.ui.theme.DangerRed
+import com.example.ui.theme.StatusCompletedBg
 import com.example.ui.theme.StatusCompletedText
 import com.example.ui.theme.StatusPendingBg
 import com.example.ui.theme.StatusPendingText
 import com.example.ui.theme.Terracotta
+import com.example.ui.theme.TerracottaSoft
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.TextTertiary
@@ -88,10 +106,14 @@ fun RequestDetailScreen(
     history: List<RequestHistoryItem>,
     isBusy: Boolean,
     onBack: () -> Unit,
-    onTransition: (RequestAction) -> Unit
+    onTransition: (RequestAction) -> Unit,
+    onUpdateAmount: (newAmount: Double, note: String?, onSuccess: () -> Unit, onError: (String) -> Unit) -> Unit,
+    onOpenPaymentMethod: (String) -> Unit,
+    onOpenPaymentConfirmation: (String) -> Unit
 ) {
     val role = UserRole.fromDb(currentUser.role)
     var pendingConfirmAction by remember { mutableStateOf<RequestAction?>(null) }
+    var showEditAmountDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -205,6 +227,132 @@ fun RequestDetailScreen(
                 }
 
                 RequestProgressStepper(currentStatus = status)
+
+                // Monto del servicio & Estado de pago
+                val paymentStatus = request.paymentStatusEnum
+                val canProviderEditAmount = isProviderOwner &&
+                    (status == RequestStatus.IN_PROGRESS ||
+                        (status == RequestStatus.COMPLETED && paymentStatus != PaymentStatus.CONFIRMED))
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = CardSurface,
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Monto y pago",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary
+                            )
+                            if (status == RequestStatus.COMPLETED) {
+                                val (pBg, pFg) = when (paymentStatus) {
+                                    PaymentStatus.CONFIRMED -> Color(0xFFDCFCE7) to StatusCompletedText
+                                    PaymentStatus.SUBMITTED -> StatusPendingBg to StatusPendingText
+                                    PaymentStatus.UNPAID -> Color(0xFFF1F5F9) to TextSecondary
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = pBg
+                                ) {
+                                    Text(
+                                        text = paymentStatus.displayLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = pFg,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = if (request.effectiveAmount != request.referencePrice) {
+                                        "Monto final acordado"
+                                    } else {
+                                        "Tarifa del servicio"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                                if (request.effectiveAmount != request.referencePrice) {
+                                    Text(
+                                        text = "Tarifa base: ${Formatters.formatCurrencyRd(request.referencePrice)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextTertiary
+                                    )
+                                }
+                            }
+                            Text(
+                                text = Formatters.formatCurrencyRd(request.effectiveAmount),
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = BrandTeal,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        if (!request.amountNote.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = BrandTealSoft,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Extra / ajuste: ${request.amountNote}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = BrandTeal,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        }
+
+                        if (request.paymentMethodEnum != null) {
+                            Text(
+                                text = "Método: ${request.paymentMethodEnum!!.title} • Ref: ${request.paymentReference ?: "—"}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+
+                        if (canProviderEditAmount) {
+                            OutlinedButton(
+                                onClick = { showEditAmountDialog = true },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, BrandTeal.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("modify_amount_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = null,
+                                    tint = BrandTeal,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Modificar cantidad (trabajo extra)",
+                                    color = BrandTeal,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
+                    }
+                }
 
                 // Description, schedule & location
                 Surface(
@@ -329,11 +477,14 @@ fun RequestDetailScreen(
             }
         }
 
-        // Strict Role + State Machine Action Bar
+        // Strict Role + State Machine Action Bar (including Payment CTAs once COMPLETED)
+        val paymentStatus = request.paymentStatusEnum
         val hasRequesterCancel = isRequesterOwner && status == RequestStatus.PENDING
+        val hasRequesterPaymentCta = isRequesterOwner && status == RequestStatus.COMPLETED
         val hasProviderActions = isProviderOwner && !status.isTerminal
+        val hasProviderPaymentCta = isProviderOwner && status == RequestStatus.COMPLETED
 
-        if (hasRequesterCancel || hasProviderActions) {
+        if (hasRequesterCancel || hasRequesterPaymentCta || hasProviderActions || hasProviderPaymentCta) {
             Surface(
                 color = CardSurface,
                 shadowElevation = 8.dp,
@@ -361,6 +512,77 @@ fun RequestDetailScreen(
                                     .testTag("cancel_request_button")
                             ) {
                                 Text("Cancelar solicitud", style = MaterialTheme.typography.titleSmall)
+                            }
+                        }
+
+                        hasRequesterPaymentCta -> {
+                            if (paymentStatus == PaymentStatus.UNPAID) {
+                                Button(
+                                    onClick = { onOpenPaymentMethod(request.id) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Terracotta),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(52.dp)
+                                        .testTag("go_to_payment_button")
+                                ) {
+                                    Icon(Icons.Rounded.Payments, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Realizar pago (${Formatters.formatCurrencyRd(request.effectiveAmount)})",
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                }
+                            } else {
+                                Button(
+                                    onClick = { onOpenPaymentConfirmation(request.id) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = BrandTeal),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(50.dp)
+                                        .testTag("view_payment_status_button")
+                                ) {
+                                    Icon(Icons.Rounded.Payments, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = if (paymentStatus == PaymentStatus.CONFIRMED) {
+                                            "Ver comprobante de pago"
+                                        } else {
+                                            "Ver estado del pago"
+                                        },
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                }
+                            }
+                        }
+
+                        hasProviderPaymentCta -> {
+                            Button(
+                                onClick = { onOpenPaymentConfirmation(request.id) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (paymentStatus == PaymentStatus.SUBMITTED) {
+                                        StatusCompletedText
+                                    } else {
+                                        BrandTeal
+                                    }
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .testTag("provider_payment_screen_button")
+                            ) {
+                                Icon(Icons.Rounded.Payments, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = when (paymentStatus) {
+                                        PaymentStatus.SUBMITTED -> "Confirmar pago recibido"
+                                        PaymentStatus.UNPAID -> "Gestionar monto y pago"
+                                        PaymentStatus.CONFIRMED -> "Ver comprobante de pago"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall
+                                )
                             }
                         }
 
@@ -431,6 +653,24 @@ fun RequestDetailScreen(
                 }
             }
         }
+    }
+
+    if (showEditAmountDialog && request != null) {
+        EditAmountDialog(
+            currentAmount = request.effectiveAmount,
+            currentNote = request.amountNote,
+            referencePrice = request.referencePrice,
+            isBusy = isBusy,
+            onDismiss = { showEditAmountDialog = false },
+            onSave = { newAmount, note, onError ->
+                onUpdateAmount(
+                    newAmount,
+                    note,
+                    { showEditAmountDialog = false },
+                    onError
+                )
+            }
+        )
     }
 
     val confirmAction = pendingConfirmAction
@@ -624,18 +864,36 @@ fun ProfileScreen(
     requesterRequests: List<RequestSummaryItem>,
     providerServices: List<ServiceWithProvider>,
     providerRequests: List<RequestSummaryItem>,
+    unreadNotificationsCount: Int,
+    onOpenNotifications: () -> Unit,
+    hasNotificationPermission: Boolean,
+    onRequestNotificationPermission: () -> Unit,
+    onSendTestNotification: () -> Unit,
+    onSaveServiceOffer: (
+        serviceId: String,
+        discountPercent: Int,
+        promoTitle: String?,
+        promoValidUntil: String?,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit
+    ) -> Unit = { _, _, _, _, _, _ -> },
     onLogout: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val role = UserRole.fromDb(user.role)
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var editingOfferService by remember { mutableStateOf<ServiceWithProvider?>(null) }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(CanvasBackground)
     ) {
-        FixFlowBrandTopBar(roleLabel = role.displayLabel)
+        FixFlowBrandTopBar(
+            roleLabel = role.displayLabel,
+            unreadNotificationsCount = unreadNotificationsCount,
+            onOpenNotifications = onOpenNotifications
+        )
 
         Column(
             modifier = Modifier
@@ -773,6 +1031,233 @@ fun ProfileScreen(
                     }
                 }
 
+                // Phone notifications card (Requester + Provider)
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = CardSurface,
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (hasNotificationPermission) StatusCompletedBg else StatusPendingBg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (hasNotificationPermission) {
+                                        Icons.Rounded.NotificationsActive
+                                    } else {
+                                        Icons.Rounded.NotificationsOff
+                                    },
+                                    contentDescription = null,
+                                    tint = if (hasNotificationPermission) StatusCompletedText else StatusPendingText,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Notificaciones en el teléfono",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    text = if (hasNotificationPermission) {
+                                        "Activas • Recibirás alertas en pantalla ($unreadNotificationsCount sin leer)"
+                                    } else {
+                                        "Permiso pendiente para mostrar alertas en la barra del teléfono"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+
+                        if (!hasNotificationPermission) {
+                            Button(
+                                onClick = onRequestNotificationPermission,
+                                colors = ButtonDefaults.buttonColors(containerColor = Terracotta),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("profile_enable_notifications_button")
+                            ) {
+                                Text("Activar permisos de notificación")
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = onOpenNotifications,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, BorderSubtle),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("profile_open_notifications_button")
+                            ) {
+                                Text("Ver avisos", color = BrandTeal)
+                            }
+                            Button(
+                                onClick = {
+                                    if (hasNotificationPermission) {
+                                        onSendTestNotification()
+                                    } else {
+                                        onRequestNotificationPermission()
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = BrandTeal),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("profile_test_notification_button")
+                            ) {
+                                Text("Probar en pantalla")
+                            }
+                        }
+                    }
+                }
+
+                // Technician promotional offers manager directly inside Profile
+                if (role == UserRole.SERVICE_PROVIDER) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = CardSurface,
+                        border = BorderStroke(1.dp, BorderSubtle),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(TerracottaSoft),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LocalOffer,
+                                        contentDescription = null,
+                                        tint = Terracotta,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Ofertas para potenciales clientes",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = TextPrimary
+                                    )
+                                    Text(
+                                        text = "Agrega descuentos en tus servicios; los clientes recibirán una notificación y verán la promo en su Inicio.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary
+                                    )
+                                }
+                            }
+
+                            if (providerServices.isEmpty()) {
+                                Text(
+                                    text = "Publica al menos un servicio en la pestaña Servicios para lanzar promociones.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextTertiary
+                                )
+                            } else {
+                                providerServices.forEach { svc ->
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (svc.hasDiscount) TerracottaSoft.copy(alpha = 0.55f) else CanvasBackground,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (svc.hasDiscount) Terracotta.copy(alpha = 0.28f) else BorderSubtle
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .padding(end = 10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Text(
+                                                    text = svc.title,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = TextPrimary
+                                                )
+                                                PriceDisplayWithDiscount(
+                                                    referencePrice = svc.referencePrice,
+                                                    discountedPrice = svc.discountedPrice,
+                                                    hasDiscount = svc.hasDiscount
+                                                )
+                                                if (svc.hasDiscount) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    ) {
+                                                        DiscountBadge(discountPercent = svc.discountPercent)
+                                                        if (!svc.promoTitle.isNullOrBlank()) {
+                                                            Text(
+                                                                text = svc.promoTitle,
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = TextSecondary
+                                                            )
+                                                        }
+                                                    }
+                                                } else {
+                                                    Text(
+                                                        text = "Sin oferta activa",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = TextTertiary
+                                                    )
+                                                }
+                                            }
+
+                                            OutlinedButton(
+                                                onClick = { editingOfferService = svc },
+                                                shape = RoundedCornerShape(10.dp),
+                                                border = BorderStroke(1.dp, Terracotta.copy(alpha = 0.5f)),
+                                                modifier = Modifier.testTag("profile_offer_service_${svc.id}")
+                                            ) {
+                                                Text(
+                                                    text = if (svc.hasDiscount) "Editar" else "Oferta",
+                                                    color = Terracotta,
+                                                    style = MaterialTheme.typography.labelLarge
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Button(
                     onClick = { showLogoutDialog = true },
                     colors = ButtonDefaults.buttonColors(
@@ -791,6 +1276,24 @@ fun ProfileScreen(
                 }
             }
         }
+    }
+
+    val targetOfferService = editingOfferService
+    if (targetOfferService != null) {
+        ServiceOfferDialog(
+            service = targetOfferService,
+            onDismiss = { editingOfferService = null },
+            onSave = { discountPct, title, validUntil, onError ->
+                onSaveServiceOffer(
+                    targetOfferService.id,
+                    discountPct,
+                    title,
+                    validUntil,
+                    { editingOfferService = null },
+                    onError
+                )
+            }
+        )
     }
 
     if (showLogoutDialog) {
@@ -821,6 +1324,177 @@ fun ProfileScreen(
             }
         )
     }
+}
+
+@Composable
+private fun ServiceOfferDialog(
+    service: ServiceWithProvider,
+    onDismiss: () -> Unit,
+    onSave: (
+        discountPercent: Int,
+        promoTitle: String?,
+        promoValidUntil: String?,
+        onError: (String) -> Unit
+    ) -> Unit
+) {
+    var discountPercentText by remember(service.id) {
+        mutableStateOf(
+            if (service.discountPercent > 0) service.discountPercent.toString() else "15"
+        )
+    }
+    var selectedPreset by remember(service.id) {
+        mutableIntStateOf(service.discountPercent.takeIf { it > 0 } ?: 15)
+    }
+    var promoTitle by remember(service.id) {
+        mutableStateOf(service.promoTitle.orEmpty())
+    }
+    var promoValidUntil by remember(service.id) {
+        mutableStateOf(service.promoValidUntil.orEmpty())
+    }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val parsedPercent = discountPercentText.toIntOrNull() ?: 0
+    val previewPrice = if (parsedPercent in 1..90) {
+        service.referencePrice * (1.0 - parsedPercent / 100.0)
+    } else {
+        service.referencePrice
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text("Oferta en ${service.title}", style = MaterialTheme.typography.titleMedium)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Selecciona o escribe el descuento (%). Los clientes recibirán una notificación en su teléfono.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(listOf(10, 15, 20, 25, 30)) { pct ->
+                        FilterChip(
+                            selected = selectedPreset == pct && discountPercentText == pct.toString(),
+                            onClick = {
+                                selectedPreset = pct
+                                discountPercentText = pct.toString()
+                                errorMessage = null
+                            },
+                            label = { Text("$pct%") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Terracotta,
+                                selectedLabelColor = Color.White
+                            )
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = discountPercentText,
+                    onValueChange = { input ->
+                        if (input.all { it.isDigit() } && input.length <= 2) {
+                            discountPercentText = input
+                            errorMessage = null
+                        }
+                    },
+                    label = { Text("Descuento (1 - 90%)") },
+                    suffix = { Text("%") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Terracotta,
+                        unfocusedBorderColor = BorderSubtle
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("offer_dialog_percent_input")
+                )
+                OutlinedTextField(
+                    value = promoTitle,
+                    onValueChange = { promoTitle = it },
+                    label = { Text("Etiqueta de la oferta") },
+                    placeholder = { Text("Ej. Promo de fin de semana") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("offer_dialog_title_input")
+                )
+                OutlinedTextField(
+                    value = promoValidUntil,
+                    onValueChange = { promoValidUntil = it },
+                    label = { Text("Válida hasta (opcional)") },
+                    placeholder = { Text("Ej. Domingo 8:00 PM") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("offer_dialog_valid_input")
+                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = BrandTealSoft,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Precio con oferta:",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = BrandTeal
+                        )
+                        Text(
+                            text = Formatters.formatCurrencyRd(previewPrice),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Terracotta,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                if (errorMessage != null) {
+                    Text(
+                        text = errorMessage!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DangerRed
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val pct = discountPercentText.toIntOrNull()
+                    if (pct == null || pct !in 1..90) {
+                        errorMessage = "Ingresa un descuento válido entre 1% y 90%."
+                    } else {
+                        onSave(pct, promoTitle, promoValidUntil) { msg -> errorMessage = msg }
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Terracotta),
+                modifier = Modifier.testTag("offer_dialog_save_button")
+            ) {
+                Text("Publicar oferta")
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (service.hasDiscount) {
+                    TextButton(
+                        onClick = {
+                            onSave(0, null, null) { msg -> errorMessage = msg }
+                        },
+                        modifier = Modifier.testTag("offer_dialog_remove_button")
+                    ) {
+                        Text("Quitar", color = DangerRed)
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Cancelar")
+                }
+            }
+        }
+    )
 }
 
 @Composable

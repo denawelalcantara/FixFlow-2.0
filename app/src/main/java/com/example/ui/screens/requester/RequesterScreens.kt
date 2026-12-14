@@ -22,15 +22,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Assignment
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Assignment
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
@@ -63,6 +63,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.entity.RequestStatus
@@ -70,10 +71,12 @@ import com.example.data.local.entity.RequestSummaryItem
 import com.example.data.local.entity.ServiceCategory
 import com.example.data.local.entity.ServiceWithProvider
 import com.example.data.local.entity.UserEntity
+import com.example.ui.components.DiscountBadge
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.FixFlowBrandTopBar
 import com.example.ui.components.FixFlowSubTopBar
 import com.example.ui.components.InitialsAvatar
+import com.example.ui.components.PriceDisplayWithDiscount
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.categoryIcon
 import com.example.ui.components.serviceHeroDrawable
@@ -89,6 +92,7 @@ import com.example.ui.theme.StatusCompletedText
 import com.example.ui.theme.StatusPendingBg
 import com.example.ui.theme.StatusPendingText
 import com.example.ui.theme.Terracotta
+import com.example.ui.theme.TerracottaSoft
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.TextTertiary
@@ -99,6 +103,8 @@ fun RequesterHomeScreen(
     user: UserEntity,
     services: List<ServiceWithProvider>,
     requests: List<RequestSummaryItem>,
+    unreadNotificationsCount: Int,
+    onOpenNotifications: () -> Unit,
     onOpenCatalog: (category: String?) -> Unit,
     onOpenServiceDetail: (String) -> Unit,
     onOpenRequests: () -> Unit,
@@ -109,6 +115,9 @@ fun RequesterHomeScreen(
     var selectedCategory by rememberSaveable { mutableStateOf("Todos") }
 
     val categories = remember { listOf("Todos") + ServiceCategory.allLabels }
+    val promos = remember(services) {
+        services.filter { it.hasDiscount }
+    }
     val filteredServices = remember(services, searchQuery, selectedCategory) {
         services.filter { svc ->
             val matchesCategory = selectedCategory == "Todos" || svc.category == selectedCategory
@@ -127,7 +136,11 @@ fun RequesterHomeScreen(
             .fillMaxSize()
             .background(CanvasBackground)
     ) {
-        FixFlowBrandTopBar(roleLabel = "Solicitante")
+        FixFlowBrandTopBar(
+            roleLabel = "Solicitante",
+            unreadNotificationsCount = unreadNotificationsCount,
+            onOpenNotifications = onOpenNotifications
+        )
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -219,6 +232,61 @@ fun RequesterHomeScreen(
                 }
             }
 
+            // Promociones con descuentos en servicios
+            if (promos.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.LocalOffer,
+                                    contentDescription = null,
+                                    tint = Terracotta,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Promociones con descuento",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = TextPrimary
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = TerracottaSoft
+                            ) {
+                                Text(
+                                    text = "${promos.size} activas",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Terracotta,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(promos, key = { "promo_${it.id}" }) { promoService ->
+                                PromoServiceCard(
+                                    service = promoService,
+                                    onClick = { onOpenServiceDetail(promoService.id) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             item {
                 Row(
                     modifier = Modifier
@@ -294,7 +362,7 @@ fun RequesterHomeScreen(
                 item {
                     Box(modifier = Modifier.padding(horizontal = 20.dp)) {
                         EmptyStateCard(
-                            icon = Icons.Rounded.Assignment,
+                            icon = Icons.AutoMirrored.Rounded.Assignment,
                             title = "Aún no tienes solicitudes",
                             subtitle = "Explora el catálogo de técnicos y envía tu primera solicitud.",
                             actionLabel = "Explorar catálogo",
@@ -308,6 +376,94 @@ fun RequesterHomeScreen(
                         request = req,
                         onClick = { onOpenRequestDetail(req.id) },
                         modifier = Modifier.padding(horizontal = 20.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PromoServiceCard(
+    service: ServiceWithProvider,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = CardSurface,
+        border = BorderStroke(1.dp, Terracotta.copy(alpha = 0.3f)),
+        modifier = Modifier
+            .width(250.dp)
+            .clickable(onClick = onClick)
+            .testTag("promo_card_${service.id}")
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(104.dp)
+            ) {
+                Image(
+                    painter = painterResource(id = serviceHeroDrawable(service.category)),
+                    contentDescription = service.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                DiscountBadge(
+                    discountPercent = service.discountPercent,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp)
+                )
+                if (!service.promoValidUntil.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color.Black.copy(alpha = 0.65f),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(8.dp)
+                    ) {
+                        Text(
+                            text = "Hasta ${service.promoValidUntil}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+            Column(modifier = Modifier.padding(12.dp)) {
+                Text(
+                    text = service.promoTitle ?: "Oferta especial",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Terracotta,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = service.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PriceDisplayWithDiscount(
+                        referencePrice = service.referencePrice,
+                        discountedPrice = service.discountedPrice,
+                        hasDiscount = service.hasDiscount
+                    )
+                    Text(
+                        text = Formatters.firstNameOf(service.providerName),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary
                     )
                 }
             }
@@ -342,19 +498,26 @@ fun FeaturedServiceCard(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = BrandTeal.copy(alpha = 0.92f),
+                Row(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(12.dp)
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        text = service.category,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = BrandTeal.copy(alpha = 0.92f)
+                    ) {
+                        Text(
+                            text = service.category,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                    if (service.hasDiscount) {
+                        DiscountBadge(discountPercent = service.discountPercent)
+                    }
                 }
                 Surface(
                     shape = RoundedCornerShape(10.dp),
@@ -363,13 +526,13 @@ fun FeaturedServiceCard(
                         .align(Alignment.BottomEnd)
                         .padding(12.dp)
                 ) {
-                    Text(
-                        text = Formatters.formatCurrencyRd(service.referencePrice),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = BrandTeal,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
+                    Box(modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) {
+                        PriceDisplayWithDiscount(
+                            referencePrice = service.referencePrice,
+                            discountedPrice = service.discountedPrice,
+                            hasDiscount = service.hasDiscount
+                        )
+                    }
                 }
             }
 
@@ -420,6 +583,8 @@ fun FeaturedServiceCard(
 @Composable
 fun ServiceCatalogScreen(
     services: List<ServiceWithProvider>,
+    unreadNotificationsCount: Int,
+    onOpenNotifications: () -> Unit,
     initialCategory: String? = null,
     onOpenServiceDetail: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -448,7 +613,11 @@ fun ServiceCatalogScreen(
             .fillMaxSize()
             .background(CanvasBackground)
     ) {
-        FixFlowBrandTopBar(roleLabel = "Solicitante")
+        FixFlowBrandTopBar(
+            roleLabel = "Solicitante",
+            unreadNotificationsCount = unreadNotificationsCount,
+            onOpenNotifications = onOpenNotifications
+        )
 
         Column(
             modifier = Modifier
@@ -559,7 +728,7 @@ private fun CatalogServiceRowCard(
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = CardSurface,
-        border = BorderStroke(1.dp, BorderSubtle),
+        border = BorderStroke(1.dp, if (service.hasDiscount) Terracotta.copy(alpha = 0.3f) else BorderSubtle),
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
@@ -590,16 +759,23 @@ private fun CatalogServiceRowCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = service.category,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = BrandTeal
-                    )
-                    Text(
-                        text = Formatters.formatCurrencyRd(service.referencePrice),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Terracotta,
-                        fontWeight = FontWeight.Bold
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = service.category,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = BrandTeal
+                        )
+                        if (service.hasDiscount) {
+                            DiscountBadge(discountPercent = service.discountPercent)
+                        }
+                    }
+                    PriceDisplayWithDiscount(
+                        referencePrice = service.referencePrice,
+                        discountedPrice = service.discountedPrice,
+                        hasDiscount = service.hasDiscount
                     )
                 }
                 Spacer(modifier = Modifier.height(4.dp))
@@ -675,14 +851,24 @@ fun ServiceDetailScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(bottom = 24.dp)
             ) {
-                Image(
-                    painter = painterResource(id = serviceHeroDrawable(service.category)),
-                    contentDescription = service.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(210.dp)
-                )
+                Box {
+                    Image(
+                        painter = painterResource(id = serviceHeroDrawable(service.category)),
+                        contentDescription = service.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(210.dp)
+                    )
+                    if (service.hasDiscount) {
+                        DiscountBadge(
+                            discountPercent = service.discountPercent,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(14.dp)
+                        )
+                    }
+                }
 
                 Column(
                     modifier = Modifier
@@ -719,6 +905,41 @@ fun ServiceDetailScreen(
                         color = TextPrimary
                     )
 
+                    if (service.hasDiscount) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = TerracottaSoft,
+                            border = BorderStroke(1.dp, Terracotta.copy(alpha = 0.25f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.LocalOffer,
+                                    contentDescription = null,
+                                    tint = Terracotta
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${service.promoTitle ?: "Oferta activa"} • ${service.discountPercent}% de descuento",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = Terracotta
+                                    )
+                                    if (!service.promoValidUntil.isNullOrBlank()) {
+                                        Text(
+                                            text = "Válido hasta ${service.promoValidUntil}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextSecondary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = BrandTealSoft,
@@ -731,7 +952,7 @@ fun ServiceDetailScreen(
                         ) {
                             Column {
                                 Text(
-                                    text = "Tarifa base referencial",
+                                    text = if (service.hasDiscount) "Tarifa promocional" else "Tarifa base referencial",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = BrandTeal
                                 )
@@ -741,12 +962,23 @@ fun ServiceDetailScreen(
                                     color = TextSecondary
                                 )
                             }
-                            Text(
-                                text = Formatters.formatCurrencyRd(service.referencePrice),
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = BrandTeal,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Column(horizontalAlignment = Alignment.End) {
+                                if (service.hasDiscount) {
+                                    Text(
+                                        text = Formatters.formatCurrencyRd(service.referencePrice),
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            textDecoration = TextDecoration.LineThrough
+                                        ),
+                                        color = TextTertiary
+                                    )
+                                }
+                                Text(
+                                    text = Formatters.formatCurrencyRd(service.discountedPrice),
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = if (service.hasDiscount) Terracotta else BrandTeal,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
 
@@ -777,7 +1009,6 @@ fun ServiceDetailScreen(
                         }
                     }
 
-                    // Privacy-safe provider card: ONLY name and initials, NO email
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = CardSurface,
@@ -951,6 +1182,14 @@ fun CreateRequestScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
                             )
+                            PriceDisplayWithDiscount(
+                                referencePrice = service.referencePrice,
+                                discountedPrice = service.discountedPrice,
+                                hasDiscount = service.hasDiscount
+                            )
+                        }
+                        if (service.hasDiscount) {
+                            DiscountBadge(discountPercent = service.discountPercent)
                         }
                     }
                 }
@@ -1115,6 +1354,8 @@ enum class RequestFilterTab(val label: String) {
 @Composable
 fun RequesterRequestsScreen(
     requests: List<RequestSummaryItem>,
+    unreadNotificationsCount: Int,
+    onOpenNotifications: () -> Unit,
     onOpenRequestDetail: (String) -> Unit,
     onExploreCatalog: () -> Unit,
     modifier: Modifier = Modifier
@@ -1138,7 +1379,11 @@ fun RequesterRequestsScreen(
             .fillMaxSize()
             .background(CanvasBackground)
     ) {
-        FixFlowBrandTopBar(roleLabel = "Solicitante")
+        FixFlowBrandTopBar(
+            roleLabel = "Solicitante",
+            unreadNotificationsCount = unreadNotificationsCount,
+            onOpenNotifications = onOpenNotifications
+        )
 
         Column(
             modifier = Modifier
@@ -1184,7 +1429,7 @@ fun RequesterRequestsScreen(
             if (filtered.isEmpty()) {
                 item {
                     EmptyStateCard(
-                        icon = Icons.Rounded.Assignment,
+                        icon = Icons.AutoMirrored.Rounded.Assignment,
                         title = "Aún no tienes solicitudes aquí",
                         subtitle = "Explora el catálogo de técnicos en FixFlow y envía tu solicitud en segundos.",
                         actionLabel = "Explorar catálogo",

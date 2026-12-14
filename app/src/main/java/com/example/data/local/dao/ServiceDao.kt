@@ -14,11 +14,12 @@ interface ServiceDao {
         """
         SELECT s.id, s.provider_id, u.full_name AS provider_name,
                s.title, s.description, s.category, s.reference_price,
+               s.discount_percent, s.promo_title, s.promo_valid_until,
                s.is_active, s.created_at, s.updated_at
         FROM services s
         INNER JOIN users u ON u.id = s.provider_id
         WHERE s.is_active = 1
-        ORDER BY s.created_at DESC
+        ORDER BY s.discount_percent DESC, s.created_at DESC
         """
     )
     fun observeActiveCatalog(): Flow<List<ServiceWithProvider>>
@@ -27,6 +28,7 @@ interface ServiceDao {
         """
         SELECT s.id, s.provider_id, u.full_name AS provider_name,
                s.title, s.description, s.category, s.reference_price,
+               s.discount_percent, s.promo_title, s.promo_valid_until,
                s.is_active, s.created_at, s.updated_at
         FROM services s
         INNER JOIN users u ON u.id = s.provider_id
@@ -40,6 +42,7 @@ interface ServiceDao {
         """
         SELECT s.id, s.provider_id, u.full_name AS provider_name,
                s.title, s.description, s.category, s.reference_price,
+               s.discount_percent, s.promo_title, s.promo_valid_until,
                s.is_active, s.created_at, s.updated_at
         FROM services s
         INNER JOIN users u ON u.id = s.provider_id
@@ -62,6 +65,9 @@ interface ServiceDao {
             description = :description,
             category = :category,
             reference_price = :referencePrice,
+            discount_percent = :discountPercent,
+            promo_title = :promoTitle,
+            promo_valid_until = :promoValidUntil,
             is_active = :isActive,
             updated_at = :updatedAt
         WHERE id = :serviceId AND provider_id = :providerId
@@ -74,7 +80,29 @@ interface ServiceDao {
         description: String,
         category: String,
         referencePrice: Double,
+        discountPercent: Int,
+        promoTitle: String?,
+        promoValidUntil: String?,
         isActive: Int,
+        updatedAt: String
+    ): Int
+
+    @Query(
+        """
+        UPDATE services
+        SET discount_percent = :discountPercent,
+            promo_title = :promoTitle,
+            promo_valid_until = :promoValidUntil,
+            updated_at = :updatedAt
+        WHERE id = :serviceId AND provider_id = :providerId
+        """
+    )
+    suspend fun updateServiceOffer(
+        serviceId: String,
+        providerId: String,
+        discountPercent: Int,
+        promoTitle: String?,
+        promoValidUntil: String?,
         updatedAt: String
     ): Int
 

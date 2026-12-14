@@ -21,6 +21,9 @@ interface UserDao {
     @Query("SELECT COUNT(*) FROM users")
     suspend fun countUsers(): Int
 
+    @Query("SELECT id FROM users WHERE role = :role")
+    suspend fun findIdsByRole(role: String): List<String>
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(user: UserEntity)
 }

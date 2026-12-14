@@ -10,11 +10,17 @@ data class ServiceWithProvider(
     @ColumnInfo(name = "description") val description: String,
     @ColumnInfo(name = "category") val category: String,
     @ColumnInfo(name = "reference_price") val referencePrice: Double,
+    @ColumnInfo(name = "discount_percent") val discountPercent: Int = 0,
+    @ColumnInfo(name = "promo_title") val promoTitle: String? = null,
+    @ColumnInfo(name = "promo_valid_until") val promoValidUntil: String? = null,
     @ColumnInfo(name = "is_active") val isActive: Int,
     @ColumnInfo(name = "created_at") val createdAt: String,
     @ColumnInfo(name = "updated_at") val updatedAt: String
 ) {
     val active: Boolean get() = isActive == 1
+    val hasDiscount: Boolean get() = discountPercent in 1..90
+    val discountedPrice: Double
+        get() = if (hasDiscount) referencePrice * (1.0 - discountPercent / 100.0) else referencePrice
 }
 
 data class RequestSummaryItem(
@@ -32,10 +38,20 @@ data class RequestSummaryItem(
     @ColumnInfo(name = "preferred_schedule") val preferredSchedule: String?,
     @ColumnInfo(name = "location") val location: String?,
     @ColumnInfo(name = "status") val status: String,
+    @ColumnInfo(name = "final_amount") val finalAmount: Double,
+    @ColumnInfo(name = "amount_note") val amountNote: String?,
+    @ColumnInfo(name = "payment_method") val paymentMethod: String?,
+    @ColumnInfo(name = "payment_status") val paymentStatus: String,
+    @ColumnInfo(name = "payment_reference") val paymentReference: String?,
+    @ColumnInfo(name = "payment_submitted_at") val paymentSubmittedAt: String?,
+    @ColumnInfo(name = "payment_confirmed_at") val paymentConfirmedAt: String?,
     @ColumnInfo(name = "created_at") val createdAt: String,
     @ColumnInfo(name = "updated_at") val updatedAt: String
 ) {
     val statusEnum: RequestStatus get() = RequestStatus.fromDb(status)
+    val paymentMethodEnum: PaymentMethod? get() = PaymentMethod.fromDb(paymentMethod)
+    val paymentStatusEnum: PaymentStatus get() = PaymentStatus.fromDb(paymentStatus)
+    val effectiveAmount: Double get() = if (finalAmount > 0.0) finalAmount else referencePrice
 }
 
 data class RequestHistoryItem(

@@ -35,6 +35,44 @@ enum class RequestAction {
     COMPLETE
 }
 
+enum class PaymentMethod(
+    val dbValue: String,
+    val title: String,
+    val subtitle: String
+) {
+    CASH(
+        dbValue = "CASH",
+        title = "Efectivo",
+        subtitle = "Entrega el monto directamente al técnico al concluir el trabajo."
+    ),
+    BANK_TRANSFER(
+        dbValue = "BANK_TRANSFER",
+        title = "Transferencia bancaria",
+        subtitle = "Transfiere a la cuenta del prestador y registra tu número de referencia."
+    ),
+    CARD(
+        dbValue = "CARD",
+        title = "Tarjeta de débito o crédito",
+        subtitle = "Pago electrónico con tarjeta Visa / Mastercard mediante referencia."
+    );
+
+    companion object {
+        fun fromDb(value: String?): PaymentMethod? =
+            entries.firstOrNull { it.dbValue == value }
+    }
+}
+
+enum class PaymentStatus(val dbValue: String, val displayLabel: String) {
+    UNPAID("UNPAID", "Pendiente de pago"),
+    SUBMITTED("SUBMITTED", "Por confirmar"),
+    CONFIRMED("CONFIRMED", "Pago confirmado");
+
+    companion object {
+        fun fromDb(value: String?): PaymentStatus =
+            entries.firstOrNull { it.dbValue == value } ?: UNPAID
+    }
+}
+
 enum class ServiceCategory(val label: String) {
     CLIMATIZACION("Climatización"),
     ELECTRICIDAD("Electricidad"),

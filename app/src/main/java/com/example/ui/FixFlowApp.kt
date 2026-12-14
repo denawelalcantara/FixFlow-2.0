@@ -1,5 +1,9 @@
 package com.example.ui
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,12 +40,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,8 +60,11 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.data.local.entity.AppNotificationEntity
 import com.example.data.local.entity.UserEntity
 import com.example.data.local.entity.UserRole
+import com.example.notifications.FixFlowNotificationManager
+import com.example.ui.components.NotificationsBottomSheet
 import com.example.ui.screens.auth.LoginScreen
 import com.example.ui.screens.auth.RegisterScreen
 import com.example.ui.screens.auth.WelcomeScreen
@@ -67,6 +77,8 @@ import com.example.ui.screens.requester.RequesterHomeScreen
 import com.example.ui.screens.requester.RequesterRequestsScreen
 import com.example.ui.screens.requester.ServiceCatalogScreen
 import com.example.ui.screens.requester.ServiceDetailScreen
+import com.example.ui.screens.shared.PaymentConfirmationScreen
+import com.example.ui.screens.shared.PaymentMethodScreen
 import com.example.ui.screens.shared.ProfileScreen
 import com.example.ui.screens.shared.RequestDetailScreen
 import com.example.ui.theme.BrandTeal
@@ -92,6 +104,8 @@ object FixFlowRoutes {
     const val ROUTE_SERVICE_EDITOR = "service_editor"
 
     const val ROUTE_REQUEST_DETAIL = "request_detail"
+    const val ROUTE_PAYMENT_METHOD = "payment_method"
+    const val ROUTE_PAYMENT_CONFIRMATION = "payment_confirmation"
     const val ROUTE_PROFILE = "profile"
 }
 
@@ -107,16 +121,54 @@ private data class BottomTab(
 fun FixFlowApp(
     viewModel: FixFlowViewModel = viewModel()
 ) {
+    val context = LocalContext.current
     val sessionState by viewModel.sessionState.collectAsStateWithLifecycle()
+    val notifications by viewModel.userNotifications.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
     val feedbackMessage by viewModel.feedbackMessage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    var hasNotificationPermission by remember {
+        mutableStateOf(FixFlowNotificationManager.hasPermission(context))
+    }
+    var requestedNotificationOnce by remember { mutableStateOf(false) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotificationPermission = granted
+        if (granted) {
+            viewModel.dispatchPendingSystemNotificationsForActiveUser()
+        }
+    }
+
+    LaunchedEffect(sessionState) {
+        if (sessionState is SessionUiState.Authenticated) {
+            val currentGranted = FixFlowNotificationManager.hasPermission(context)
+            hasNotificationPermission = currentGranted
+            if (currentGranted) {
+                viewModel.dispatchPendingSystemNotificationsForActiveUser()
+            } else if (!requestedNotificationOnce && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                requestedNotificationOnce = true
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
 
     LaunchedEffect(feedbackMessage) {
         val msg = feedbackMessage
         if (msg != null) {
             snackbarHostState.showSnackbar(msg)
             viewModel.clearFeedback()
+        }
+    }
+
+    val requestNotificationPermission: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            hasNotificationPermission = true
+            viewModel.dispatchPendingSystemNotificationsForActiveUser()
         }
     }
 
@@ -166,6 +218,9 @@ fun FixFlowApp(
                     UserRole.REQUESTER -> RequesterAppScaffold(
                         user = user,
                         viewModel = viewModel,
+                        notifications = notifications,
+                        hasNotificationPermission = hasNotificationPermission,
+                        onRequestNotificationPermission = requestNotificationPermission,
                         isBusy = isBusy,
                         snackbarHostState = snackbarHostState
                     )
@@ -173,6 +228,9 @@ fun FixFlowApp(
                     UserRole.SERVICE_PROVIDER -> ProviderAppScaffold(
                         user = user,
                         viewModel = viewModel,
+                        notifications = notifications,
+                        hasNotificationPermission = hasNotificationPermission,
+                        onRequestNotificationPermission = requestNotificationPermission,
                         isBusy = isBusy,
                         snackbarHostState = snackbarHostState
                     )
@@ -230,12 +288,17 @@ private fun AuthNavFlow(
 private fun RequesterAppScaffold(
     user: UserEntity,
     viewModel: FixFlowViewModel,
+    notifications: List<AppNotificationEntity>,
+    hasNotificationPermission: Boolean,
+    onRequestNotificationPermission: () -> Unit,
     isBusy: Boolean,
     snackbarHostState: SnackbarHostState
 ) {
     val navController = rememberNavController()
     val activeCatalog by viewModel.activeCatalog.collectAsStateWithLifecycle()
     val requesterRequests by viewModel.requesterRequests.collectAsStateWithLifecycle()
+    var showNotificationsSheet by remember { mutableStateOf(false) }
+    val unreadCount = remember(notifications) { notifications.count { it.isRead == 0 } }
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
@@ -334,6 +397,8 @@ private fun RequesterAppScaffold(
                     user = user,
                     services = activeCatalog,
                     requests = requesterRequests,
+                    unreadNotificationsCount = unreadCount,
+                    onOpenNotifications = { showNotificationsSheet = true },
                     onOpenCatalog = { category ->
                         val route = if (category != null) {
                             "${FixFlowRoutes.ROUTE_REQ_CATALOG}?category=$category"
@@ -367,6 +432,8 @@ private fun RequesterAppScaffold(
                 val cat = entry.arguments?.getString("category")
                 ServiceCatalogScreen(
                     services = activeCatalog,
+                    unreadNotificationsCount = unreadCount,
+                    onOpenNotifications = { showNotificationsSheet = true },
                     initialCategory = cat,
                     onOpenServiceDetail = { serviceId ->
                         navController.navigate("${FixFlowRoutes.ROUTE_SERVICE_DETAIL}/$serviceId")
@@ -421,6 +488,8 @@ private fun RequesterAppScaffold(
             composable(FixFlowRoutes.ROUTE_REQ_REQUESTS) {
                 RequesterRequestsScreen(
                     requests = requesterRequests,
+                    unreadNotificationsCount = unreadCount,
+                    onOpenNotifications = { showNotificationsSheet = true },
                     onOpenRequestDetail = { requestId ->
                         navController.navigate("${FixFlowRoutes.ROUTE_REQUEST_DETAIL}/$requestId")
                     },
@@ -447,7 +516,62 @@ private fun RequesterAppScaffold(
                     onBack = { navController.popBackStack() },
                     onTransition = { action ->
                         viewModel.transitionRequest(requestId, action)
+                    },
+                    onUpdateAmount = { newAmount, note, onSuccess, onError ->
+                        viewModel.updateRequestAmount(requestId, newAmount, note, onSuccess, onError)
+                    },
+                    onOpenPaymentMethod = { rId ->
+                        navController.navigate("${FixFlowRoutes.ROUTE_PAYMENT_METHOD}/$rId")
+                    },
+                    onOpenPaymentConfirmation = { rId ->
+                        navController.navigate("${FixFlowRoutes.ROUTE_PAYMENT_CONFIRMATION}/$rId")
                     }
+                )
+            }
+
+            composable(
+                route = "${FixFlowRoutes.ROUTE_PAYMENT_METHOD}/{requestId}",
+                arguments = listOf(navArgument("requestId") { type = NavType.StringType })
+            ) { entry ->
+                val requestId = entry.arguments?.getString("requestId").orEmpty()
+                val request by viewModel.observeAuthorizedRequestDetail(requestId)
+                    .collectAsStateWithLifecycle(initialValue = null)
+                PaymentMethodScreen(
+                    request = request,
+                    isBusy = isBusy,
+                    onBack = { navController.popBackStack() },
+                    onConfirmPaymentMethod = { method, ref, onError ->
+                        viewModel.submitPayment(
+                            requestId = requestId,
+                            method = method,
+                            reference = ref,
+                            onSuccess = {
+                                navController.navigate("${FixFlowRoutes.ROUTE_PAYMENT_CONFIRMATION}/$requestId") {
+                                    popUpTo("${FixFlowRoutes.ROUTE_REQUEST_DETAIL}/$requestId")
+                                }
+                            },
+                            onError = onError
+                        )
+                    }
+                )
+            }
+
+            composable(
+                route = "${FixFlowRoutes.ROUTE_PAYMENT_CONFIRMATION}/{requestId}",
+                arguments = listOf(navArgument("requestId") { type = NavType.StringType })
+            ) { entry ->
+                val requestId = entry.arguments?.getString("requestId").orEmpty()
+                val request by viewModel.observeAuthorizedRequestDetail(requestId)
+                    .collectAsStateWithLifecycle(initialValue = null)
+                PaymentConfirmationScreen(
+                    currentUser = user,
+                    request = request,
+                    isBusy = isBusy,
+                    onBack = { navController.popBackStack() },
+                    onUpdateAmount = { newAmount, note, onError ->
+                        viewModel.updateRequestAmount(requestId, newAmount, note, {}, onError)
+                    },
+                    onConfirmPaymentReceived = { _, _, _ -> }
                 )
             }
 
@@ -457,10 +581,35 @@ private fun RequesterAppScaffold(
                     requesterRequests = requesterRequests,
                     providerServices = emptyList(),
                     providerRequests = emptyList(),
+                    unreadNotificationsCount = unreadCount,
+                    onOpenNotifications = { showNotificationsSheet = true },
+                    hasNotificationPermission = hasNotificationPermission,
+                    onRequestNotificationPermission = onRequestNotificationPermission,
+                    onSendTestNotification = viewModel::sendTestSystemNotification,
                     onLogout = viewModel::logout
                 )
             }
         }
+    }
+
+    if (showNotificationsSheet) {
+        NotificationsBottomSheet(
+            notifications = notifications,
+            onDismiss = { showNotificationsSheet = false },
+            onMarkAllRead = viewModel::markAllNotificationsRead,
+            onNotificationClick = { item ->
+                viewModel.markNotificationRead(item.id)
+                showNotificationsSheet = false
+                when {
+                    !item.relatedRequestId.isNullOrBlank() -> {
+                        navController.navigate("${FixFlowRoutes.ROUTE_REQUEST_DETAIL}/${item.relatedRequestId}")
+                    }
+                    !item.relatedServiceId.isNullOrBlank() -> {
+                        navController.navigate("${FixFlowRoutes.ROUTE_SERVICE_DETAIL}/${item.relatedServiceId}")
+                    }
+                }
+            }
+        )
     }
 }
 
@@ -468,12 +617,17 @@ private fun RequesterAppScaffold(
 private fun ProviderAppScaffold(
     user: UserEntity,
     viewModel: FixFlowViewModel,
+    notifications: List<AppNotificationEntity>,
+    hasNotificationPermission: Boolean,
+    onRequestNotificationPermission: () -> Unit,
     isBusy: Boolean,
     snackbarHostState: SnackbarHostState
 ) {
     val navController = rememberNavController()
     val providerServices by viewModel.providerServices.collectAsStateWithLifecycle()
     val providerRequests by viewModel.providerRequests.collectAsStateWithLifecycle()
+    var showNotificationsSheet by remember { mutableStateOf(false) }
+    val unreadCount = remember(notifications) { notifications.count { it.isRead == 0 } }
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
@@ -567,6 +721,8 @@ private fun ProviderAppScaffold(
                     user = user,
                     services = providerServices,
                     requests = providerRequests,
+                    unreadNotificationsCount = unreadCount,
+                    onOpenNotifications = { showNotificationsSheet = true },
                     onOpenReceivedRequests = {
                         navController.navigate(FixFlowRoutes.ROUTE_PROV_REQUESTS)
                     },
@@ -582,6 +738,8 @@ private fun ProviderAppScaffold(
             composable(FixFlowRoutes.ROUTE_PROV_SERVICES) {
                 ProviderServicesScreen(
                     services = providerServices,
+                    unreadNotificationsCount = unreadCount,
+                    onOpenNotifications = { showNotificationsSheet = true },
                     onToggleActive = viewModel::toggleServiceActive,
                     onEditService = { serviceId ->
                         navController.navigate("${FixFlowRoutes.ROUTE_SERVICE_EDITOR}?serviceId=$serviceId")
@@ -610,7 +768,7 @@ private fun ProviderAppScaffold(
                     existingService = existing,
                     isBusy = isBusy,
                     onCancel = { navController.popBackStack() },
-                    onSave = { id, title, desc, cat, price, active, onError ->
+                    onSave = { id, title, desc, cat, price, active, discountPct, promoTitle, promoValidUntil, onError ->
                         viewModel.saveService(
                             editingServiceId = id,
                             title = title,
@@ -618,6 +776,9 @@ private fun ProviderAppScaffold(
                             category = cat,
                             referencePrice = price,
                             isActive = active,
+                            discountPercent = discountPct,
+                            promoTitle = promoTitle,
+                            promoValidUntil = promoValidUntil,
                             onSuccess = { navController.popBackStack() },
                             onError = onError
                         )
@@ -628,6 +789,8 @@ private fun ProviderAppScaffold(
             composable(FixFlowRoutes.ROUTE_PROV_REQUESTS) {
                 ProviderRequestsScreen(
                     requests = providerRequests,
+                    unreadNotificationsCount = unreadCount,
+                    onOpenNotifications = { showNotificationsSheet = true },
                     onOpenRequestDetail = { requestId ->
                         navController.navigate("${FixFlowRoutes.ROUTE_REQUEST_DETAIL}/$requestId")
                     }
@@ -651,6 +814,40 @@ private fun ProviderAppScaffold(
                     onBack = { navController.popBackStack() },
                     onTransition = { action ->
                         viewModel.transitionRequest(requestId, action)
+                    },
+                    onUpdateAmount = { newAmount, note, onSuccess, onError ->
+                        viewModel.updateRequestAmount(requestId, newAmount, note, onSuccess, onError)
+                    },
+                    onOpenPaymentMethod = { },
+                    onOpenPaymentConfirmation = { rId ->
+                        navController.navigate("${FixFlowRoutes.ROUTE_PAYMENT_CONFIRMATION}/$rId")
+                    }
+                )
+            }
+
+            composable(
+                route = "${FixFlowRoutes.ROUTE_PAYMENT_CONFIRMATION}/{requestId}",
+                arguments = listOf(navArgument("requestId") { type = NavType.StringType })
+            ) { entry ->
+                val requestId = entry.arguments?.getString("requestId").orEmpty()
+                val request by viewModel.observeAuthorizedRequestDetail(requestId)
+                    .collectAsStateWithLifecycle(initialValue = null)
+                PaymentConfirmationScreen(
+                    currentUser = user,
+                    request = request,
+                    isBusy = isBusy,
+                    onBack = { navController.popBackStack() },
+                    onUpdateAmount = { newAmount, note, onError ->
+                        viewModel.updateRequestAmount(requestId, newAmount, note, {}, onError)
+                    },
+                    onConfirmPaymentReceived = { adjustedAmount, note, onError ->
+                        viewModel.confirmPayment(
+                            requestId = requestId,
+                            adjustedAmount = adjustedAmount,
+                            note = note,
+                            onSuccess = {},
+                            onError = onError
+                        )
                     }
                 )
             }
@@ -661,9 +858,44 @@ private fun ProviderAppScaffold(
                     requesterRequests = emptyList(),
                     providerServices = providerServices,
                     providerRequests = providerRequests,
+                    unreadNotificationsCount = unreadCount,
+                    onOpenNotifications = { showNotificationsSheet = true },
+                    hasNotificationPermission = hasNotificationPermission,
+                    onRequestNotificationPermission = onRequestNotificationPermission,
+                    onSendTestNotification = viewModel::sendTestSystemNotification,
+                    onSaveServiceOffer = { serviceId, discountPercent, promoTitle, promoValidUntil, onSuccess, onError ->
+                        viewModel.setServiceOffer(
+                            serviceId = serviceId,
+                            discountPercent = discountPercent,
+                            promoTitle = promoTitle,
+                            promoValidUntil = promoValidUntil,
+                            onSuccess = onSuccess,
+                            onError = onError
+                        )
+                    },
                     onLogout = viewModel::logout
                 )
             }
         }
+    }
+
+    if (showNotificationsSheet) {
+        NotificationsBottomSheet(
+            notifications = notifications,
+            onDismiss = { showNotificationsSheet = false },
+            onMarkAllRead = viewModel::markAllNotificationsRead,
+            onNotificationClick = { item ->
+                viewModel.markNotificationRead(item.id)
+                showNotificationsSheet = false
+                when {
+                    !item.relatedRequestId.isNullOrBlank() -> {
+                        navController.navigate("${FixFlowRoutes.ROUTE_REQUEST_DETAIL}/${item.relatedRequestId}")
+                    }
+                    !item.relatedServiceId.isNullOrBlank() -> {
+                        navController.navigate(FixFlowRoutes.ROUTE_PROV_SERVICES)
+                    }
+                }
+            }
+        )
     }
 }

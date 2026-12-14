@@ -17,6 +17,8 @@ interface ServiceRequestDao {
                r.requester_id, req.full_name AS requester_name,
                s.provider_id, prov.full_name AS provider_name,
                r.description, r.preferred_schedule, r.location, r.status,
+               r.final_amount, r.amount_note, r.payment_method, r.payment_status,
+               r.payment_reference, r.payment_submitted_at, r.payment_confirmed_at,
                r.created_at, r.updated_at
         FROM service_requests r
         INNER JOIN services s ON s.id = r.service_id
@@ -35,6 +37,8 @@ interface ServiceRequestDao {
                r.requester_id, req.full_name AS requester_name,
                s.provider_id, prov.full_name AS provider_name,
                r.description, r.preferred_schedule, r.location, r.status,
+               r.final_amount, r.amount_note, r.payment_method, r.payment_status,
+               r.payment_reference, r.payment_submitted_at, r.payment_confirmed_at,
                r.created_at, r.updated_at
         FROM service_requests r
         INNER JOIN services s ON s.id = r.service_id
@@ -53,6 +57,8 @@ interface ServiceRequestDao {
                r.requester_id, req.full_name AS requester_name,
                s.provider_id, prov.full_name AS provider_name,
                r.description, r.preferred_schedule, r.location, r.status,
+               r.final_amount, r.amount_note, r.payment_method, r.payment_status,
+               r.payment_reference, r.payment_submitted_at, r.payment_confirmed_at,
                r.created_at, r.updated_at
         FROM service_requests r
         INNER JOIN services s ON s.id = r.service_id
@@ -76,4 +82,60 @@ interface ServiceRequestDao {
 
     @Query("UPDATE service_requests SET status = :newStatus, updated_at = :updatedAt WHERE id = :requestId")
     suspend fun updateStatus(requestId: String, newStatus: String, updatedAt: String): Int
+
+    @Query(
+        """
+        UPDATE service_requests
+        SET final_amount = :finalAmount,
+            amount_note = :amountNote,
+            updated_at = :updatedAt
+        WHERE id = :requestId
+        """
+    )
+    suspend fun updateFinalAmount(
+        requestId: String,
+        finalAmount: Double,
+        amountNote: String?,
+        updatedAt: String
+    ): Int
+
+    @Query(
+        """
+        UPDATE service_requests
+        SET payment_method = :paymentMethod,
+            payment_status = :paymentStatus,
+            payment_reference = :paymentReference,
+            payment_submitted_at = :submittedAt,
+            updated_at = :updatedAt
+        WHERE id = :requestId
+        """
+    )
+    suspend fun submitPayment(
+        requestId: String,
+        paymentMethod: String,
+        paymentStatus: String,
+        paymentReference: String,
+        submittedAt: String,
+        updatedAt: String
+    ): Int
+
+    @Query(
+        """
+        UPDATE service_requests
+        SET final_amount = :finalAmount,
+            amount_note = :amountNote,
+            payment_status = :paymentStatus,
+            payment_confirmed_at = :confirmedAt,
+            updated_at = :updatedAt
+        WHERE id = :requestId
+        """
+    )
+    suspend fun confirmPayment(
+        requestId: String,
+        finalAmount: Double,
+        amountNote: String?,
+        paymentStatus: String,
+        confirmedAt: String,
+        updatedAt: String
+    ): Int
 }

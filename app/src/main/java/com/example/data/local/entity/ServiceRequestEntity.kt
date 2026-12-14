@@ -54,6 +54,27 @@ data class ServiceRequestEntity(
     @ColumnInfo(name = "status")
     val status: String = RequestStatus.PENDING.dbValue,
 
+    @ColumnInfo(name = "final_amount")
+    val finalAmount: Double = 0.0,
+
+    @ColumnInfo(name = "amount_note")
+    val amountNote: String? = null,
+
+    @ColumnInfo(name = "payment_method")
+    val paymentMethod: String? = null,
+
+    @ColumnInfo(name = "payment_status")
+    val paymentStatus: String = PaymentStatus.UNPAID.dbValue,
+
+    @ColumnInfo(name = "payment_reference")
+    val paymentReference: String? = null,
+
+    @ColumnInfo(name = "payment_submitted_at")
+    val paymentSubmittedAt: String? = null,
+
+    @ColumnInfo(name = "payment_confirmed_at")
+    val paymentConfirmedAt: String? = null,
+
     @ColumnInfo(name = "created_at")
     val createdAt: String,
 
