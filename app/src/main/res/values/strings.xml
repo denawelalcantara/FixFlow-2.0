@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">FixFlow</string>
+    <string name="app_version_badge">v1.0 • Servicios Técnicos</string>
+    <string name="welcome_motto">Servicios técnicos confiables, en un solo flujo.</string>
+    <string name="role_requester_label">Solicitante</string>
+    <string name="role_provider_label">Prestador</string>
+    <string name="role_immutable_warning">Importante: El rol no se puede cambiar después del registro.</string>
+    <string name="logout_button">Cerrar sesión</string>
+</resources>

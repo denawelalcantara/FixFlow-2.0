@@ -1,0 +1,120 @@
+Actúa como un Arquitecto de Software Senior y Desarrollador Full-Stack Mobile. Construye la aplicación completa y 100% funcional llamada "FixFlow" (v1.0 • Servicios Técnicos) siguiendo exactamente el stack tecnológico, la arquitectura modular, el esquema de base de datos relacional y las pantallas diseñadas en Google Stitch.
+
+====================================================================
+1. STACK TECNOLÓGICO Y ARQUITECTURA (OBLIGATORIO)
+====================================================================
+Implementa el proyecto bajo una arquitectura cliente-servidor con tres capas bien definidas:
+
+A) MOBILE APP — React Native (Expo + TypeScript)
+- Implementa todas las pantallas móviles de bienvenida, registro, inicio de sesión, catálogo, detalle de servicio, creación de solicitud, gestión de solicitudes, historial (timeline) y perfil.
+- Consume la Backend API exclusivamente mediante peticiones REST/JSON (fetch / axios) enviando el token de autenticación en el header Authorization: Bearer <token>.
+- Diseño Mobile-First responsivo con barra de navegación inferior fija (React Navigation / Expo Router), manejo de estados de carga (skeletons), estados vacíos y alertas de error/confirmación.
+- Habilita también compatibilidad con React Native Web / Expo Web para previsualizar en navegador además de Expo Go en dispositivos móviles.
+
+B) BACKEND API — Node.js (Express + TypeScript/JavaScript)
+- Desplegado como una única instancia de API REST organizada como un monolito modular con los 4 módulos del sistema:
+  1. Identity and Profiles: Registro de cuentas con rol fijo, inicio de sesión con hash seguro de contraseña (bcryptjs) y consulta del perfil propio.
+  2. Service Catalog: Publicación, edición y activación/desactivación (is_active) de servicios por su prestador dueño, y consulta de servicios activos para el catálogo.
+  3. Request Management: Creación de solicitudes sobre servicios activos, listado filtrado por participante (propias o recibidas) y ejecución estricta de transiciones de estado.
+  4. Request Tracking: Generación automática e inmutable de eventos en el historial al crear o actualizar una solicitud, y consulta cronológica para los participantes.
+- Middleware de autenticación y autorización que valida en cada endpoint protegido el rol del usuario (REQUESTER o SERVICE_PROVIDER) y la propiedad del recurso.
+
+C) DATABASE — SQLite (Archivo persistente fixflow.db con better-sqlite3)
+- Almacena cuentas, servicios, solicitudes e historial en un archivo SQLite persistente en el servidor para conservar los datos tras reinicios o nuevos despliegues.
+- Ejecuta PRAGMA foreign_keys = ON; en cada conexión.
+- Almacena los UUID como TEXT y las fechas en formato ISO 8601 UTC como TEXT.
+- Crea exactamente estas 4 tablas con sus restricciones e índices:
+  1. users: id (TEXT PK), full_name (TEXT NOT NULL CHECK(length(full_name) <= 120)), email (TEXT NOT NULL UNIQUE CHECK(length(email) <= 254)), password_hash (TEXT NOT NULL), role (TEXT NOT NULL CHECK(role IN ('REQUESTER', 'SERVICE_PROVIDER'))), created_at (TEXT NOT NULL).
+  2. services: id (TEXT PK), provider_id (TEXT NOT NULL REFERENCES users(id)), title (TEXT NOT NULL CHECK(length(title) <= 120)), description (TEXT NOT NULL), category (TEXT NOT NULL), reference_price (REAL NOT NULL DEFAULT 0), is_active (INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0, 1))), created_at (TEXT NOT NULL), updated_at (TEXT NOT NULL).
+  3. service_requests: id (TEXT PK), folio (TEXT NOT NULL UNIQUE), service_id (TEXT NOT NULL REFERENCES services(id)), requester_id (TEXT NOT NULL REFERENCES users(id)), description (TEXT NOT NULL), preferred_schedule (TEXT), location (TEXT), status (TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING', 'ACCEPTED', 'IN_PROGRESS', 'COMPLETED', 'REJECTED', 'CANCELLED'))), created_at (TEXT NOT NULL), updated_at (TEXT NOT NULL).
+  4. request_status_history: id (TEXT PK), request_id (TEXT NOT NULL REFERENCES service_requests(id)), event_number (INTEGER NOT NULL CHECK(event_number >= 1)), previous_status (TEXT), new_status (TEXT NOT NULL), changed_by_user_id (TEXT NOT NULL REFERENCES users(id)), changed_at (TEXT NOT NULL), note (TEXT), UNIQUE(request_id, event_number).
+- Índices obligatorios: idx_services_provider en services(provider_id), idx_requests_requester en service_requests(requester_id) y idx_requests_service en service_requests(service_id).
+
+====================================================================
+2. SISTEMA DE DISEÑO VISUAL (FIEL A GOOGLE STITCH)
+====================================================================
+- Paleta de colores:
+  - Primario de marca (Dark Teal / Petróleo): #124E5B (pantalla de bienvenida, cabecera/logo, chips activos, iconos activos en barra inferior).
+  - Acento de acción principal (Naranja Terracota): #B84A14 (botones CTA principales: "Iniciar sesión", "Solicitar servicio", "Enviar solicitud", "Aceptar").
+  - Fondo general: #F5F7F8 con tarjetas blancas #FFFFFF, bordes sutiles #E2E8F0 y esquinas redondeadas (14px - 16px).
+  - Badges semánticos de estado:
+    - PENDING (Pendiente): Fondo #FFEDD5, texto #B45309.
+    - ACCEPTED (Aceptada): Fondo #DBEAFE, texto #1D4ED8.
+    - IN_PROGRESS (En progreso): Fondo #EDE9FE, texto #6D28D9.
+    - COMPLETED (Completada): Fondo #DCFCE7, texto #15803D.
+    - REJECTED (Rechazada) y CANCELLED (Cancelada): Fondo #F1F5F9, texto #475569.
+- Avatares circulares con iniciales (ej. SM, CM), estados de carga (skeletons), estados vacíos ilustrados y alertas de confirmación.
+
+====================================================================
+3. REGLA CRÍTICA DE ROLES E IDENTIDAD (SIN CAMBIO DE ROL)
+====================================================================
+- Cada cuenta posee un único rol inmutable asignado en el registro: REQUESTER (Solicitante) o SERVICE_PROVIDER (Prestador). La Backend API rechaza cualquier intento de modificar users.role.
+- PROHIBIDO incluir botones de demostración o cambio rápido de rol dentro de la app (NO incluir "Ver Prestador", ni selectores de vista, ni barras de depuración de estados).
+- Una vez iniciada la sesión, la aplicación móvil renderiza EXCLUSIVAMENTE las pantallas, pestañas y permisos correspondientes al rol de esa cuenta autenticada.
+- En la pantalla "Mi perfil", el rol se muestra únicamente como dato de solo lectura ("Rol de la cuenta: Solicitante" o "Prestador"). La única forma de entrar con el otro rol es pulsando "Cerrar sesión" e iniciando sesión con una cuenta distinta.
+
+====================================================================
+4. PANTALLAS POR ROL EN REACT NATIVE
+====================================================================
+
+A) FLUJO DE AUTENTICACIÓN (Usuarios no autenticados)
+1. 01. Bienvenida: Fondo #124E5B, badge "v1.0 • Servicios Técnicos", logo FixFlow, lema "Servicios técnicos confiables, en un solo flujo.", dos tarjetas informativas (Solicita al instante y Sigue cada paso), botones "Iniciar sesión" (#B84A14) y "Crear cuenta" (blanco).
+2. 02. Iniciar sesión: Formulario con Correo electrónico y Contraseña conectado a POST /api/auth/login, botón "Iniciar sesión" y enlace a "Crear cuenta". (Incluir un acordeón discreto abajo llamado "Ver credenciales de prueba" solo para facilitar las pruebas QA con cuentas distintas).
+3. 03. Crear cuenta: Conectado a POST /api/auth/register. Nombre completo (máx. 120 caracteres con contador), Correo electrónico (único, normalizado a minúsculas, máx. 254), Contraseña (mín. 6 caracteres), y selector obligatorio de rol con tarjetas:
+   - "Necesito un servicio" (REQUESTER)
+   - "Ofrezco servicios" (SERVICE_PROVIDER)
+   - Aviso visible: "Importante: El rol no se puede cambiar después del registro."
+
+B) INTERFAZ EXCLUSIVA DEL SOLICITANTE (role === 'REQUESTER')
+Barra de navegación inferior de 4 pestañas: Inicio | Catálogo | Solicitudes | Perfil
+1. Inicio: Saludo personalizado ("Hola, [Nombre]"), título "¿Qué necesitas reparar hoy?", buscador en tiempo real, chips horizontales de categoría (Todos, Climatización, Electricidad, Cómputo, Plomería, Electrodomésticos), listado de servicios activos destacados y resumen de "Solicitudes recientes".
+2. Catálogo de servicios: Buscador, filtro por categoría, contador de servicios activos (is_active = 1) y tarjetas con título, categoría, descripción breve, tarifa base referencial (RD$) y nombre del prestador.
+3. Detalle de servicio: Badge "Servicio activo", fecha de publicación, título, descripción completa, puntos destacados, tarifa referencial, tarjeta del prestador (nombre e iniciales; la API nunca expone el correo del prestador en el catálogo por privacidad) y botón fijo "Solicitar servicio".
+4. Crear solicitud: Conectado a POST /api/requests. Resumen del servicio y prestador seleccionado, campo obligatorio "Describe lo que necesitas" (mín. 15 caracteres), "Disponibilidad / Horario preferido" y "Dirección o sector", nota informativa sobre el estado inicial Pendiente, y botón "Enviar solicitud".
+5. Mis solicitudes: Conectado a GET /api/requests. Header con badge "Solicitante", pestañas de filtro (Todas, Pendientes, En curso, Finalizadas) y listado de solicitudes creadas únicamente por este usuario, mostrando folio (#FX-XXX), título, nombre del prestador, fecha y badge de estado.
+6. Detalle y seguimiento de solicitud (Vista Solicitante):
+   - Folio #FX-XXX, badge de estado actual y barra de progreso visual de 4 pasos (Pendiente -> Aceptada -> En progreso -> Completada).
+   - Detalle de lo solicitado, horario/dirección y tarjetas de participantes.
+   - Acción permitida: Botón "Cancelar solicitud" (PATCH /api/requests/:id/transition con acción CANCEL) visible ÚNICAMENTE cuando el estado actual es PENDING.
+   - Historial (Timeline): Línea de tiempo cronológica e inmutable obtenida de request_status_history (event_number, estado anterior -> nuevo estado, fecha/hora exacta, quién realizó la acción y nota).
+7. Mi perfil (Solicitante): Iniciales, nombre completo, badge "Solicitante", correo, rol (solo lectura), fecha de registro, resumen de solicitudes realizadas y botón "Cerrar sesión".
+
+C) INTERFAZ EXCLUSIVA DEL PRESTADOR (role === 'SERVICE_PROVIDER')
+Barra de navegación inferior de 4 pestañas: Inicio | Servicios | Recibidas | Perfil
+1. Inicio (Panel del Prestador): Saludo personalizado, badge "Prestador", tarjetas de métricas reales (Solicitudes pendientes por responder, Trabajos en curso, Servicios activos), alerta destacada si hay solicitudes en PENDING ("Tienes X solicitudes pendientes") con acceso directo, y botón rápido "+ Publicar servicio".
+2. Mis servicios: Conectado a GET /api/providers/me/services. Header con badge "Prestador", listado exclusivo de los servicios creados por este prestador (activos e inactivos), switch rápido para activar/pausar cada servicio (PATCH /api/services/:id/status), botón "Editar" y botón "+ Nuevo servicio".
+3. Crear / Editar servicio: Conectado a POST /api/services y PUT /api/services/:id. Formulario con Título (máx. 120 caracteres con contador), Categoría, Tarifa referencial (RD$), Descripción completa, interruptor "Servicio activo (visible en catálogo)", y botones "Cancelar" y "Guardar".
+4. Solicitudes recibidas: Conectado a GET /api/requests. Banner contador de solicitudes pendientes, pestañas de filtro (Todas, Pendientes, En curso, Finalizadas) y listado exclusivo de las solicitudes asociadas a los servicios de este prestador.
+5. Detalle y seguimiento de solicitud (Vista Prestador):
+   - Folio #FX-XXX, banner superior de alerta si está en PENDING ("¡Tienes una nueva solicitud!"), datos del solicitante (nombre y badge verificada) y descripción del problema.
+   - Botones de acción estrictos según la máquina de estados (PATCH /api/requests/:id/transition):
+     - Si PENDING: Botones "Rechazar" (REJECT) y "Aceptar" (#B84A14 -> ACCEPT).
+     - Si ACCEPTED: Botón "Iniciar trabajo" (#124E5B -> START).
+     - Si IN_PROGRESS: Botón "Marcar como completado" (#15803D -> COMPLETE).
+     - Si COMPLETED, REJECTED o CANCELLED: Sin botones de acción (estado final cerrado).
+   - Historial (Timeline): Misma auditoría cronológica compartida con el solicitante.
+6. Mi perfil (Prestador): Iniciales, nombre completo, badge "Prestador", correo, rol (solo lectura), fecha de registro, estadísticas de servicios publicados/completados y botón "Cerrar sesión".
+
+====================================================================
+5. REGLAS DE INTEGRIDAD Y TRANSACCIONES ATÓMICAS EN SQLITE
+====================================================================
+- Escritura atómica (BEGIN IMMEDIATE): Al crear una solicitud o cambiar su estado, la Backend API inicia una transacción SQLite con BEGIN IMMEDIATE antes de leer el estado vigente, valida la regla de transición, actualiza service_requests, inserta el nuevo evento en request_status_history con event_number + 1 y ejecuta COMMIT (o ROLLBACK ante cualquier error). Esto garantiza que dos acciones simultáneas (ej. aceptar y cancelar al mismo tiempo) no corrompan el estado ni el historial.
+- Verificación de servicio activo al solicitar: Dentro de la misma transacción BEGIN IMMEDIATE de creación de solicitud, la API verifica que services.is_active = 1. Si el prestador acaba de desactivarlo, la API rechaza la solicitud con HTTP 409.
+- Privacidad entre participantes: Ningún usuario puede consultar el detalle ni el historial de una solicitud (GET /api/requests/:id) si no es el requester_id o el provider_id dueño del servicio (HTTP 403).
+- Sin edición ni borrado: No existen endpoints para eliminar solicitudes ni editar registros de request_status_history.
+- Alcance v1.0: Excluir pantallas de pasarela de pago, chat y reseñas.
+
+====================================================================
+6. DATOS SEMILLA (SEED DATA) EN SQLITE
+====================================================================
+Al arrancar el servidor Node.js, si fixflow.db no tiene usuarios, ejecuta un script seed.ts que inserta:
+- Solicitante: Sofía Mendoza Ríos (sofia.mendoza@correo.com / 123456 / REQUESTER)
+- Prestador 1: Carlos Méndez Torres (carlos.mendez@correo.com / 123456 / SERVICE_PROVIDER) — dueño de "Reparación de aire acondicionado" (RD$ 1,500) e "Instalación eléctrica residencial" (RD$ 1,200).
+- Prestador 2: Elena Vargas (elena.vargas@correo.com / 123456 / SERVICE_PROVIDER) — dueña de "Soporte de computadoras" (RD$ 1,000) e "Instalación de cámaras y redes" (RD$ 2,500).
+- Prestador 3: Roberto Salinas (roberto.salinas@correo.com / 123456 / SERVICE_PROVIDER) — dueño de "Plomería y detección de fugas" (RD$ 1,100).
+- Incluye 2 solicitudes iniciales con sus respectivos eventos en request_status_history (una en PENDING para Carlos Méndez y otra en IN_PROGRESS para Elena Vargas) para probar el ciclo completo de inmediato.
+
+====================================================================
+7. ESTRUCTURA DE ENTREGA E INSTRUCCIONES DE EJECUCIÓN
+====================================================================
+Organiza el proyecto completo en dos carpetas (backend/ y mobile/) con sus respectivos package.json, archivo .env.example y un README.md claro con los comandos exactos para levantar el servidor Node.js + SQLite y ejecutar la app móvil React Native (Expo) en emulador, navegador web o dispositivo físico con Expo Go.
