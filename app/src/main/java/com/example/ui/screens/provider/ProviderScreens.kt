@@ -73,6 +73,7 @@ import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.FixFlowBrandTopBar
 import com.example.ui.components.FixFlowSubTopBar
 import com.example.ui.components.PriceDisplayWithDiscount
+import com.example.ui.components.ServiceOfferDialog
 import com.example.ui.components.categoryIcon
 import com.example.ui.screens.requester.RequestCompactRow
 import com.example.ui.screens.requester.RequestFilterTab
@@ -333,8 +334,19 @@ fun ProviderServicesScreen(
     onToggleActive: (serviceId: String, active: Boolean) -> Unit,
     onEditService: (String) -> Unit,
     onNewService: () -> Unit,
+    onSaveServiceOffer: (
+        serviceId: String,
+        discountPercent: Int,
+        promoTitle: String?,
+        promoValidUntil: String?,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit
+    ) -> Unit = { _, _, _, _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
+    var showPromoDialog by remember { mutableStateOf(false) }
+    var promoTargetServiceId by remember { mutableStateOf<String?>(null) }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -363,6 +375,36 @@ fun ProviderServicesScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary
             )
+            if (services.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedButton(
+                    onClick = {
+                        promoTargetServiceId = null
+                        showPromoDialog = true
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, Terracotta.copy(alpha = 0.45f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = TerracottaSoft,
+                        contentColor = Terracotta
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("create_promotion_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.LocalOffer,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Crear promoción para clientes",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                }
+            }
         }
 
         LazyColumn(
@@ -498,20 +540,49 @@ fun ProviderServicesScreen(
                                     )
                                 }
 
-                                OutlinedButton(
-                                    onClick = { onEditService(svc.id) },
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, BorderSubtle),
-                                    modifier = Modifier.testTag("edit_service_${svc.id}")
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Edit,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                        tint = BrandTeal
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Editar", color = BrandTeal)
+                                    OutlinedButton(
+                                        onClick = {
+                                            promoTargetServiceId = svc.id
+                                            showPromoDialog = true
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, Terracotta.copy(alpha = 0.45f)),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier.testTag("service_promo_button_${svc.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.LocalOffer,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp),
+                                            tint = Terracotta
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = if (svc.hasDiscount) "Oferta" else "Promo",
+                                            color = Terracotta
+                                        )
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = { onEditService(svc.id) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, BorderSubtle),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier.testTag("edit_service_${svc.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Edit,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp),
+                                            tint = BrandTeal
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Editar", color = BrandTeal)
+                                    }
                                 }
                             }
                         }
@@ -540,6 +611,31 @@ fun ProviderServicesScreen(
                 Text("Nuevo servicio", style = MaterialTheme.typography.titleSmall)
             }
         }
+    }
+
+    if (showPromoDialog && services.isNotEmpty()) {
+        ServiceOfferDialog(
+            services = services,
+            initialServiceId = promoTargetServiceId,
+            allowServiceSelection = promoTargetServiceId == null,
+            onDismiss = {
+                showPromoDialog = false
+                promoTargetServiceId = null
+            },
+            onSave = { serviceId, discountPct, title, validUntil, onError ->
+                onSaveServiceOffer(
+                    serviceId,
+                    discountPct,
+                    title,
+                    validUntil,
+                    {
+                        showPromoDialog = false
+                        promoTargetServiceId = null
+                    },
+                    onError
+                )
+            }
+        )
     }
 }
 

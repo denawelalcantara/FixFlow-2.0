@@ -24,9 +24,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AcUnit
@@ -40,21 +42,30 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Plumbing
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,6 +73,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,6 +83,7 @@ import com.example.R
 import com.example.data.local.entity.AppNotificationEntity
 import com.example.data.local.entity.RequestStatus
 import com.example.data.local.entity.ServiceCategory
+import com.example.data.local.entity.ServiceWithProvider
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.BrandTeal
 import com.example.ui.theme.BrandTealSoft
@@ -758,3 +771,226 @@ fun SkeletonServiceCard(modifier: Modifier = Modifier) {
         }
     }
 }
+
+@Composable
+fun ServiceOfferDialog(
+    services: List<ServiceWithProvider>,
+    initialServiceId: String? = null,
+    allowServiceSelection: Boolean = false,
+    onDismiss: () -> Unit,
+    onSave: (
+        serviceId: String,
+        discountPercent: Int,
+        promoTitle: String?,
+        promoValidUntil: String?,
+        onError: (String) -> Unit
+    ) -> Unit
+) {
+    if (services.isEmpty()) return
+
+    var selectedServiceId by remember(initialServiceId, services) {
+        mutableStateOf(
+            services.firstOrNull { it.id == initialServiceId }?.id ?: services.first().id
+        )
+    }
+    val selectedService = services.firstOrNull { it.id == selectedServiceId } ?: services.first()
+
+    var discountPercentText by remember(selectedService.id) {
+        mutableStateOf(
+            if (selectedService.discountPercent > 0) selectedService.discountPercent.toString() else "15"
+        )
+    }
+    var selectedPreset by remember(selectedService.id) {
+        mutableIntStateOf(selectedService.discountPercent.takeIf { it > 0 } ?: 15)
+    }
+    var promoTitle by remember(selectedService.id) {
+        mutableStateOf(selectedService.promoTitle.orEmpty())
+    }
+    var promoValidUntil by remember(selectedService.id) {
+        mutableStateOf(selectedService.promoValidUntil.orEmpty())
+    }
+    var errorMessage by remember(selectedService.id) { mutableStateOf<String?>(null) }
+
+    val parsedPercent = discountPercentText.toIntOrNull() ?: 0
+    val previewPrice = if (parsedPercent in 1..90) {
+        selectedService.referencePrice * (1.0 - parsedPercent / 100.0)
+    } else {
+        selectedService.referencePrice
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = if (allowServiceSelection && services.size > 1) {
+                    "Crear promoción para clientes"
+                } else {
+                    "Promoción en ${selectedService.title}"
+                },
+                style = MaterialTheme.typography.titleMedium
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (allowServiceSelection && services.size > 1) {
+                    Text(
+                        text = "Elige el servicio que tendrá descuento:",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextPrimary
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(services, key = { it.id }) { svc ->
+                            val selected = svc.id == selectedService.id
+                            FilterChip(
+                                selected = selected,
+                                onClick = { selectedServiceId = svc.id },
+                                label = {
+                                    Text(
+                                        text = svc.title,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = BrandTeal,
+                                    selectedLabelColor = Color.White
+                                )
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = "Selecciona o escribe el descuento (%). Los clientes recibirán una notificación en su teléfono.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(listOf(10, 15, 20, 25, 30)) { pct ->
+                        FilterChip(
+                            selected = selectedPreset == pct && discountPercentText == pct.toString(),
+                            onClick = {
+                                selectedPreset = pct
+                                discountPercentText = pct.toString()
+                                errorMessage = null
+                            },
+                            label = { Text("$pct%") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Terracotta,
+                                selectedLabelColor = Color.White
+                            )
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = discountPercentText,
+                    onValueChange = { input ->
+                        if (input.all { it.isDigit() } && input.length <= 2) {
+                            discountPercentText = input
+                            errorMessage = null
+                        }
+                    },
+                    label = { Text("Descuento (1 - 90%)") },
+                    suffix = { Text("%") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Terracotta,
+                        unfocusedBorderColor = BorderSubtle
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("offer_dialog_percent_input")
+                )
+                OutlinedTextField(
+                    value = promoTitle,
+                    onValueChange = { promoTitle = it },
+                    label = { Text("Etiqueta de la promoción") },
+                    placeholder = { Text("Ej. Promo de fin de semana") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("offer_dialog_title_input")
+                )
+                OutlinedTextField(
+                    value = promoValidUntil,
+                    onValueChange = { promoValidUntil = it },
+                    label = { Text("Válida hasta (opcional)") },
+                    placeholder = { Text("Ej. Domingo 8:00 PM") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("offer_dialog_valid_input")
+                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = BrandTealSoft,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Precio con oferta:",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = BrandTeal
+                        )
+                        Text(
+                            text = Formatters.formatCurrencyRd(previewPrice),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Terracotta,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                if (errorMessage != null) {
+                    Text(
+                        text = errorMessage!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DangerRed
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val pct = discountPercentText.toIntOrNull()
+                    if (pct == null || pct !in 1..90) {
+                        errorMessage = "Ingresa un descuento válido entre 1% y 90%."
+                    } else {
+                        onSave(selectedService.id, pct, promoTitle, promoValidUntil) { msg ->
+                            errorMessage = msg
+                        }
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Terracotta),
+                modifier = Modifier.testTag("offer_dialog_save_button")
+            ) {
+                Text("Publicar promoción")
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (selectedService.hasDiscount) {
+                    TextButton(
+                        onClick = {
+                            onSave(selectedService.id, 0, null, null) { msg ->
+                                errorMessage = msg
+                            }
+                        },
+                        modifier = Modifier.testTag("offer_dialog_remove_button")
+                    ) {
+                        Text("Quitar", color = DangerRed)
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Cancelar")
+                }
+            }
+        }
+    )
+}
+

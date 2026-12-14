@@ -746,6 +746,16 @@ private fun ProviderAppScaffold(
                     },
                     onNewService = {
                         navController.navigate(FixFlowRoutes.ROUTE_SERVICE_EDITOR)
+                    },
+                    onSaveServiceOffer = { serviceId, discountPercent, promoTitle, promoValidUntil, onSuccess, onError ->
+                        viewModel.setServiceOffer(
+                            serviceId = serviceId,
+                            discountPercent = discountPercent,
+                            promoTitle = promoTitle,
+                            promoValidUntil = promoValidUntil,
+                            onSuccess = onSuccess,
+                            onError = onError
+                        )
                     }
                 )
             }
